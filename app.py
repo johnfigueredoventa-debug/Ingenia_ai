@@ -12,7 +12,7 @@ import streamlit as st
 from google import genai
 from google.genai import types
 
-st.set_page_config(page_title="INGENIA AI 5.1 PRO", page_icon="📐", layout="wide")
+st.set_page_config(page_title="INGENIA AI 5.1.1 PRO", page_icon="📐", layout="wide")
 
 # --------------------------- ESTILO -----------------------------------------
 st.markdown("""
@@ -153,7 +153,7 @@ def export_report(label, text, project, owner, fmt):
         sec.top_margin = sec.bottom_margin = Inches(.65)
         doc.styles['Normal'].font.name = 'Calibri'
         doc.styles['Normal'].font.size = Pt(10)
-        sec.header.paragraphs[0].text = 'INGENIA AI 5.1 PRO | Ingeniería Civil'
+        sec.header.paragraphs[0].text = 'INGENIA AI 5.1.1 PRO | Ingeniería Civil'
         doc.add_heading(label, 0)
         for m in meta: doc.add_paragraph(m)
         doc.add_paragraph(warning)
@@ -185,7 +185,7 @@ def export_report(label, text, project, owner, fmt):
         small = ParagraphStyle('Cell', parent=styles['Normal'], fontSize=8, leading=10, splitLongWords=True)
         def p(s, style='Normal'):
             return Paragraph(html.escape(clean(s)), styles[style] if isinstance(style,str) else style)
-        story = [p('INGENIA AI 5.1 PRO','Title'),p(label,'Heading2')]+[p(m) for m in meta]+[p(warning),Spacer(1,12)]
+        story = [p('INGENIA AI 5.1.1 PRO','Title'),p(label,'Heading2')]+[p(m) for m in meta]+[p(warning),Spacer(1,12)]
         for kind,value in export_blocks(text):
             if kind == 'table':
                 width = landscape(A4)[0]-72
@@ -359,7 +359,7 @@ def exact_passages(num, files):
 
 # --------------------------- BARRA LATERAL ----------------------------------
 with st.sidebar:
-    st.markdown("## 📐 INGENIA AI 5.1 PRO")
+    st.markdown("## 📐 INGENIA AI 5.1.1 PRO")
     st.caption("INGENIERÍA · CONSTRUCCIÓN · CAD · BIM")
     st.info("Asistente técnico con IA")
     moneda = st.selectbox("Moneda", ["PEN (S/)", "USD ($)", "EUR (€)"])
@@ -381,7 +381,7 @@ with st.sidebar:
 
 # --------------------------- CABECERA ---------------------------------------
 st.markdown(
-    '<div class="hero"><h1>INGENIA AI 5.1 PRO</h1>'
+    '<div class="hero"><h1>INGENIA AI 5.1.1 PRO</h1>'
     '<p>Asistente inteligente para proyectos de Ingeniería Civil</p></div>',
     unsafe_allow_html=True,
 )
@@ -409,7 +409,7 @@ with inicio:
     a.metric("Módulos", "8")
     b.metric("Proyecto activo", proyecto[:18] or "Sin nombre")
     c.metric("Fecha", date.today().strftime("%d/%m/%Y"))
-    st.markdown("### Funciones de INGENIA AI 5.1 PRO")
+    st.markdown("### Funciones de INGENIA AI 5.1.1 PRO")
     st.write("- Consultar dudas técnicas con un asistente de IA.")
     st.write("- Preparar borradores de informes técnicos.")
     st.write("- Analizar observaciones de obra y datos de avance.")
@@ -714,7 +714,7 @@ def excel_costos(items, proyecto, responsable, moneda, gg, util, igv):
     wb = Workbook(); wb.remove(wb.active)
     def sheet(name, headers, widths):
         ws = wb.create_sheet(name)
-        ws.append(["INGENIA AI 5.1 PRO | " + name]); ws.merge_cells(start_row=1,start_column=1,end_row=1,end_column=len(headers))
+        ws.append(["INGENIA AI 5.1.1 PRO | " + name]); ws.merge_cells(start_row=1,start_column=1,end_row=1,end_column=len(headers))
         ws.append([proyecto]); ws.merge_cells(start_row=2,start_column=1,end_row=2,end_column=len(headers))
         ws.append(headers)
         for i,w in enumerate(widths,1): ws.column_dimensions[get_column_letter(i)].width=w
@@ -770,6 +770,26 @@ def duplicados_apu(rows):
     keys = [(str(r['Recurso']).strip().casefold(), str(r['Unidad']).strip().casefold()) for r in rows]
     return len(keys) != len(set(keys))
 
+def validar_recursos_agente(rows):
+    import math
+    activos, errores = [], []
+    for i, r in enumerate(rows, 1):
+        if r.get('Incluir') is not True:
+            continue
+        if any(not isinstance(r.get(k), str) or not r[k].strip() for k in ('Tipo','Recurso','Unidad')):
+            errores.append(f"Fila {i}: completa tipo, recurso y unidad.")
+            continue
+        try:
+            q, p = float(r['Cantidad']), float(r['Precio'])
+            if not math.isfinite(q) or not math.isfinite(p) or q <= 0 or p < 0: raise ValueError()
+        except (ValueError, TypeError, KeyError):
+            errores.append(f"Fila {i} ({r['Recurso']}): cantidad positiva y precio no negativo requeridos.")
+            continue
+        activos.append(dict(Tipo=r['Tipo'], Recurso=r['Recurso'].strip(), Unidad=r['Unidad'].strip(), Cantidad=q, Precio=p))
+    if not activos and not errores: errores.append("Selecciona al menos un recurso.")
+    if duplicados_apu(activos): errores.append("Hay recursos incluidos duplicados.")
+    return activos, errores
+
 with agentes:
     import pandas as pd
     import math
@@ -784,7 +804,11 @@ with agentes:
     st.metric("Caras laterales (m²)", f"{lateral:.3f}")
     st.metric("Superficie superior (m²)", f"{superior:.3f}")
     st.info("Encofrado real, excavación, relleno, acero y agua de curado requieren datos adicionales. No se presupuestan automáticamente.")
-    if st.button("Proponer recursos APU con IA", key="ag_propose"):
+    if 'ag_rows' in st.session_state:
+        regenerar = st.checkbox("Autorizar reemplazo de la propuesta actual (se perderán sus ediciones)", key="ag_replace")
+    else:
+        regenerar = True
+    if st.button("Proponer recursos APU con IA", key="ag_propose", disabled=not regenerar):
         try:
             prompt = "Propón recursos para colocación de concreto premezclado en zapatas, por m³ de partida. No incluyas acero, excavación ni encofrado. No inventes precios ni rendimientos. Devuelve exclusivamente JSON: una lista de objetos con Tipo (Material, Mano de obra, Equipo o Herramienta), Recurso y Unidad. Sin cantidades ni precios."
             raw = call_ai(api_key,prompt,output_limit=1500).strip()
@@ -794,22 +818,31 @@ with agentes:
             rows=[]
             for r in obj:
                 if not isinstance(r,dict) or r.get('Tipo') not in ['Material','Mano de obra','Equipo','Herramienta'] or any(not isinstance(r.get(k),str) or not r[k].strip() for k in ['Recurso','Unidad']): raise ValueError("Recurso inválido")
-                rows.append(dict(Tipo=r['Tipo'],Recurso=r['Recurso'].strip(),Unidad=r['Unidad'].strip(),Cantidad=None,Precio=None))
+                rows.append(dict(Incluir=False,Tipo=r['Tipo'],Recurso=r['Recurso'].strip(),Unidad=r['Unidad'].strip(),Cantidad=None,Precio=None))
             if duplicados_apu(rows): raise ValueError("La propuesta contiene duplicados")
             st.session_state['ag_rows']=rows
             st.session_state['ag_revision']=st.session_state.get('ag_revision',0)+1
         except Exception as exc:
             st.error("No se pudo validar la propuesta: "+str(exc))
     if 'ag_rows' in st.session_state:
-        st.caption("Completa rendimientos y precios reales por unidad de partida. La IA solo propone recursos.")
-        df=st.data_editor(pd.DataFrame(st.session_state['ag_rows']).astype({'Cantidad':'float64','Precio':'float64'}),num_rows='dynamic',hide_index=True,key='ag_editor_'+str(st.session_state['ag_revision']),column_config={'Cantidad':st.column_config.NumberColumn(min_value=0.0),'Precio':st.column_config.NumberColumn(min_value=0.0),'Tipo':st.column_config.SelectboxColumn(options=['Material','Mano de obra','Equipo','Herramienta'])})
+        st.caption("Marca Incluir solo en los recursos necesarios. Completa sus cantidades y precios por m³. Los demás se ignoran.")
+        base = pd.DataFrame(st.session_state['ag_rows'])
+        if 'Incluir' not in base: base.insert(0,'Incluir',False)
+        df=st.data_editor(base.astype({'Cantidad':'float64','Precio':'float64'}),num_rows='dynamic',hide_index=True,key='ag511_editor_'+str(st.session_state['ag_revision']),column_config={'Incluir':st.column_config.CheckboxColumn(default=False),'Cantidad':st.column_config.NumberColumn(min_value=0.0),'Precio':st.column_config.NumberColumn(min_value=0.0),'Tipo':st.column_config.SelectboxColumn(options=['Material','Mano de obra','Equipo','Herramienta'])})
+        rows, errores = validar_recursos_agente(df.to_dict('records'))
+        for error in errores: st.warning(error)
+        if not errores:
+            pu = sum(r['Cantidad']*r['Precio'] for r in rows)
+            st.metric("Precio unitario", f"{pu:,.2f}")
+            st.metric("Costo directo", f"{vol*pu:,.2f}")
         code=st.text_input("Código de partida", "01.01",key='ag_code')
-        approved=st.checkbox("He revisado los recursos, cantidades y precios",key='ag_approved')
+        import hashlib
+        firma = hashlib.sha256(repr((rows, errores, code, n,l,a,h,moneda,st.session_state['ag_revision'])).encode()).hexdigest()[:24]
+        approved=st.checkbox("He revisado los recursos, cantidades y precios",key='ag_approved_'+firma)
         if st.button("Añadir concreto al presupuesto",key='ag_save'):
-            rows=df.to_dict('records'); items=st.session_state.setdefault('presupuesto501',{})
-            if not approved or not code.strip() or not rows or any(not isinstance(r[k],str) or not r[k].strip() for r in rows for k in ['Tipo','Recurso','Unidad']) or any(pd.isna(r[k]) or not math.isfinite(float(r[k])) or float(r[k])<0 for r in rows for k in ['Cantidad','Precio']):
-                st.error("Completa y revisa todos los datos antes de guardar.")
-            elif duplicados_apu(rows): st.error("Hay recursos duplicados.")
+            items=st.session_state.setdefault('presupuesto501',{})
+            if errores or not approved or not code.strip():
+                st.error("Corrige los avisos, completa el código y confirma la revisión.")
             elif code.strip() in items: st.error("El código ya existe. Usa otro código.")
             elif any(i['moneda']!=moneda for i in items.values()): st.error("No mezcles monedas.")
             else:
@@ -886,4 +919,4 @@ with costos:
         except Exception as exc:
             st.error(f"No se pudo generar Excel: {exc}")
 
-st.caption("INGENIA AI 5.1 PRO · Asistente de apoyo. Verifica cálculos, normativa, diseños y código con profesionales competentes.")
+st.caption("INGENIA AI 5.1.1 PRO · Asistente de apoyo. Verifica cálculos, normativa, diseños y código con profesionales competentes.")
